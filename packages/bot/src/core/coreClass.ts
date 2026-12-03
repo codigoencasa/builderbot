@@ -419,12 +419,32 @@ class CoreClass<P extends ProviderClass = any, D extends MemoryDB = any> extends
             try {
                 const currentPrev = await this.database.getPrevByNumber(from)
                 if (!currentPrev?.keyword) return
-                let nextFlow = this.flowClass.find(refToContinue?.ref, true) || []
-                if (initRef && !initRef?.idleFallBack) {
-                    nextFlow = this.flowClass.find(initRef?.ref, true) || []
+                const hasExplicitInitRef = Boolean(initRef && !initRef?.idleFallBack)
+                const nextFlow = hasExplicitInitRef
+                    ? this.flowClass.find(initRef?.ref, true) || []
+                    : this.flowClass.find(refToContinue?.ref, true) || []
+
+                const resolveChildContinuation = () => {
+                    const refToContinueChild = this.flowClass.getRefToContinueChild(currentPrev?.keyword)
+                    if (!refToContinueChild?.options?.capture) return []
+                    const flowStandaloneChild = this.flowClass.getFlowsChild()
+                    return this.flowClass.find(refToContinueChild?.ref, true, flowStandaloneChild) || []
                 }
 
                 const getContinueIndex = nextFlow.findIndex((msg) => msg.refSerialize === currentPrev?.refSerialize)
+                const isCaptureReply =
+                    Boolean(refToContinue?.options?.capture) && currentPrev.keyword === refToContinue?.refSerialize
+
+                // Si `currentPrev` pertenece a otro flujo/turno (no está en `nextFlow` ni es una respuesta
+                // al `capture: true` de `refToContinue` ni un `initRef` explícito), no retroceder al índice 0.
+                if (getContinueIndex === -1 && !hasExplicitInitRef && !isCaptureReply) {
+                    const nextChildMessages = resolveChildContinuation()
+                    if (nextChildMessages.length) {
+                        return exportFunctionsSend(() => sendFlow(nextChildMessages, from, { prev: undefined }))
+                    }
+                    return
+                }
+
                 const indexToContinue = getContinueIndex !== -1 ? getContinueIndex : 0
                 const filterNextFlow = nextFlow
                     .slice(indexToContinue)
@@ -433,11 +453,7 @@ class CoreClass<P extends ProviderClass = any, D extends MemoryDB = any> extends
                 const isContinueFlow = filterNextFlow.map((i) => i.keyword).includes(currentPrev?.ref)
 
                 if (!isContinueFlow) {
-                    const refToContinueChild = this.flowClass.getRefToContinueChild(currentPrev?.keyword)
-                    const flowStandaloneChild = this.flowClass.getFlowsChild()
-                    const nextChildMessages =
-                        this.flowClass.find(refToContinueChild?.ref, true, flowStandaloneChild) || []
-
+                    const nextChildMessages = resolveChildContinuation()
                     if (nextChildMessages.length) {
                         return exportFunctionsSend(() => sendFlow(nextChildMessages, from, { prev: undefined }))
                     }
@@ -445,7 +461,7 @@ class CoreClass<P extends ProviderClass = any, D extends MemoryDB = any> extends
                     return exportFunctionsSend(() => sendFlow(filterNextFlow, from, { prev: undefined }))
                 }
 
-                if (initRef && !initRef?.idleFallBack) {
+                if (hasExplicitInitRef) {
                     return exportFunctionsSend(() => sendFlow(filterNextFlow, from, { prev: undefined }))
                 }
             } catch (error) {
@@ -664,12 +680,14 @@ class CoreClass<P extends ProviderClass = any, D extends MemoryDB = any> extends
 
                     await this.flowClass.allCallbacks[inRef](messageCtxInComing, argsCb)
                     //Si no hay llamado de fallaback y no hay llamado de flowDynamic y no hay llamado de enflow EL flujo continua
+                    const ifContinue = !flags.endFlow && !flags.fallBack && !flags.flowDynamic
                     if (continueAfterIdle) {
                         idleForCallback.stop({ from })
-                        await continueFlow(overCtx)
+                        if (ifContinue) {
+                            await continueFlow(overCtx)
+                        }
                         return
                     }
-                    const ifContinue = !flags.endFlow && !flags.fallBack && !flags.flowDynamic
                     if (ifContinue) {
                         idleForCallback.stop({ from })
                         await continueFlow()

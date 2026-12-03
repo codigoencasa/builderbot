@@ -215,6 +215,7 @@ abstract class ProviderClass<V = any> extends EventEmitterClass<ProviderEventTyp
     public dispatchInside(payload: { body: string; name: string; from: string }) {
         this.emit('message', {
             ...payload,
+            from: typeof payload?.from === 'string' ? removePlus(payload.from) : payload?.from,
         })
     }
 
