@@ -55,6 +55,7 @@ class Queue<T> {
     private timers: Map<string, NodeJS.Timeout | boolean>
     private idsCallbacks: Map<string, string[]>
     private workingOnPromise: Map<string, boolean>
+    private inFlightCount: Map<string, number>
     private wakeups: Map<string, () => void>
     /** Contexto async para detectar enqueues re-entrantes del mismo `from`. */
     private readonly als: AsyncLocalStorage<QueueStore>
@@ -67,6 +68,7 @@ class Queue<T> {
         this.timers = new Map()
         this.idsCallbacks = new Map()
         this.workingOnPromise = new Map()
+        this.inFlightCount = new Map()
         this.wakeups = new Map()
         this.als = new AsyncLocalStorage()
         this.logger = logger
@@ -224,8 +226,8 @@ class Queue<T> {
 
             if (!workingByFrom) {
                 this.logger.log(`${from}: EXECUTING: ${fingerIdRef}`)
-                this.processQueue(from)
                 this.workingOnPromise.set(from, true)
+                this.processQueue(from)
             }
         })
     }
@@ -251,33 +253,42 @@ class Queue<T> {
          */
         const inFlight = new Set<Promise<void>>()
 
-        while (queueByFrom.length > 0 || inFlight.size > 0) {
-            // Llenar slots. Con capacidad: FIFO estricto. Al límite: solo items re-entrantes,
-            // porque son continuaciones que desbloquean a un padre en vuelo (si no, deadlock).
-            while (queueByFrom.length > 0) {
-                const hasCapacity = inFlight.size < this.concurrencyLimit
-                const idx = hasCapacity ? 0 : queueByFrom.findIndex((i) => i.reentrant)
-                if (idx === -1) break
-                const item = queueByFrom.splice(idx, 1)[0]
-                const inFlightPromise: Promise<void> = this.processItem(from, item).finally(() => {
-                    this.clearAndDone(from, item)
-                    inFlight.delete(inFlightPromise)
-                    this.notifyQueue(from)
-                })
-                inFlight.add(inFlightPromise)
-            }
+        try {
+            while (queueByFrom.length > 0 || inFlight.size > 0) {
+                // Llenar slots. Con capacidad: FIFO estricto. Al límite: solo items re-entrantes,
+                // porque son continuaciones que desbloquean a un padre en vuelo (si no, deadlock).
+                while (queueByFrom.length > 0) {
+                    const hasCapacity = inFlight.size < this.concurrencyLimit
+                    const idx = hasCapacity ? 0 : queueByFrom.findIndex((i) => i.reentrant)
+                    if (idx === -1) break
+                    const item = queueByFrom.splice(idx, 1)[0]
+                    this.inFlightCount.set(from, (this.inFlightCount.get(from) ?? 0) + 1)
+                    const inFlightPromise: Promise<void> = this.processItem(from, item).finally(() => {
+                        this.clearAndDone(from, item)
+                        inFlight.delete(inFlightPromise)
+                        const remaining = (this.inFlightCount.get(from) ?? 1) - 1
+                        if (remaining <= 0) {
+                            this.inFlightCount.delete(from)
+                        } else {
+                            this.inFlightCount.set(from, remaining)
+                        }
+                        this.notifyQueue(from)
+                    })
+                    inFlight.add(inFlightPromise)
+                }
 
-            // Esperar a que se libere un slot o llegue un item nuevo. `processItem` nunca
-            // rechaza (captura todo internamente y llama a item.reject). No hay `await`
-            // entre el chequeo `inFlight.size > 0` y el registro del wakeup, así que no se
-            // pierde ninguna notificación en esa ventana.
-            if (inFlight.size > 0) {
-                await new Promise<void>((resolve) => this.wakeups.set(from, resolve))
+                // Esperar a que se libere un slot o llegue un item nuevo. `processItem` nunca
+                // rechaza (captura todo internamente y llama a item.reject). No hay `await`
+                // entre el chequeo `inFlight.size > 0` y el registro del wakeup, así que no se
+                // pierde ninguna notificación en esa ventana.
+                if (inFlight.size > 0) {
+                    await new Promise<void>((resolve) => this.wakeups.set(from, resolve))
+                }
             }
+        } finally {
+            // No hay `await` entre el último chequeo de cola vacía y este set: atómico en JS
+            this.workingOnPromise.set(from, false)
         }
-
-        // No hay `await` entre el último chequeo de cola vacía y este set: atómico en JS
-        this.workingOnPromise.set(from, false)
         await this.clearQueue(from)
     }
 
@@ -291,37 +302,39 @@ class Queue<T> {
     }
 
     async clearQueue(from: string): Promise<number> {
-        if (this.queue.has(from)) {
-            const queueByFrom = this.queue.get(from)!
-            const workingByFrom = this.workingOnPromise.get(from)!
+        if (!this.queue.has(from)) return 0
 
-            try {
-                for (const item of queueByFrom) {
-                    item.cancelled = true
-                    this.clearAndDone(from, item)
-                    // Resolver silenciosamente las tareas pendientes al limpiar la cola
-                    item.resolve('success' as unknown as T)
+        const queueByFrom = this.queue.get(from)!
+        const workingByFrom = this.workingOnPromise.get(from)!
+
+        try {
+            for (const item of queueByFrom) {
+                item.cancelled = true
+                this.clearAndDone(from, item)
+                // Resolver silenciosamente las tareas pendientes al limpiar la cola
+                item.resolve('success' as unknown as T)
+            }
+        } finally {
+            // Vaciar in-place para que un `processQueue` activo siga observando el mismo array.
+            queueByFrom.length = 0
+            this.idsCallbacks.set(from, [])
+            // Limpiar solo los timers de este `from` (no los de items en vuelo de otros)
+            const timerPrefix = `${from}::`
+            this.timers.forEach((timer, key) => {
+                if (!key.startsWith(timerPrefix)) return
+                if (timer !== false) {
+                    clearTimeout(timer as NodeJS.Timeout)
                 }
-            } finally {
-                this.queue.set(from, [])
-                this.idsCallbacks.set(from, [])
-                // Limpiar solo los timers de este `from` (no los de items en vuelo de otros)
-                const timerPrefix = `${from}::`
-                this.timers.forEach((timer, key) => {
-                    if (!key.startsWith(timerPrefix)) return
-                    if (timer !== false) {
-                        clearTimeout(timer as NodeJS.Timeout)
-                    }
-                    this.timers.delete(key)
-                })
-            }
-
-            if (workingByFrom) {
-                this.workingOnPromise.set(from, false)
-            }
-            // Después de limpiar, no quedan elementos en cola.
-            return 0
+                this.timers.delete(key)
+            })
         }
+
+        // Solo liberar `workingOnPromise` cuando no hay tareas en vuelo; si hay un pump activo,
+        // él lo liberará al drenar `inFlight`, evitando múltiples pumps concurrentes por `from`.
+        if (workingByFrom && (this.inFlightCount.get(from) ?? 0) === 0) {
+            this.workingOnPromise.set(from, false)
+        }
+        // Después de limpiar, no quedan elementos en cola.
         return 0
     }
 
