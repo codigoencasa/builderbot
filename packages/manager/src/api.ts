@@ -6,6 +6,7 @@
  * keywords: [BotManagerApi, IncomingMessage, ServerResponse, BotManager]
  * GOAL: Own the "api" concern of the manager package.
  */
+import { timingSafeEqual } from 'crypto'
 import type { IncomingMessage, ServerResponse } from 'http'
 import polka from 'polka'
 
@@ -43,6 +44,13 @@ interface Request extends IncomingMessage {
 /**
  * REST API for managing bots via HTTP endpoints using Polka
  */
+/** Constant-time string comparison, so the API key cannot be recovered through response timing. */
+const safeEqual = (a: string, b: string): boolean => {
+    const left = Buffer.from(a)
+    const right = Buffer.from(b)
+    return left.length === right.length && timingSafeEqual(left, right)
+}
+
 export class BotManagerApi {
     private manager: BotManager
     private config: ApiConfig
@@ -159,7 +167,10 @@ export class BotManagerApi {
             }
 
             const authHeader = req.headers['x-api-key'] || req.headers['authorization']
-            if (authHeader === this.config.apiKey || authHeader === `Bearer ${this.config.apiKey}`) {
+            if (
+                typeof authHeader === 'string' &&
+                (safeEqual(authHeader, this.config.apiKey) || safeEqual(authHeader, `Bearer ${this.config.apiKey}`))
+            ) {
                 return next()
             }
 
