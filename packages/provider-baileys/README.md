@@ -59,6 +59,24 @@ files** and must not be deleted to reclaim disk space.
 
 Tests use separate temporary workspaces; they never clean application sessions or logs.
 
+## Messages queued while the socket was down (upsert type `append`)
+
+Baileys delivers two kinds of `messages.upsert`: `notify` for a live message and
+`append` for everything WhatsApp retained while the socket was disconnected. The
+provider processes **both**. Before this change only `notify` was accepted, so a
+bot that reconnected "recovered" without ever seeing the messages that arrived
+during the outage: the customer had written, the bot was alive, and nobody got an
+answer.
+
+The backlog goes through the same pipeline as a live message (media download,
+flow routing, LID mapping) and is emitted once. Message stub parameters
+(`absent`, `No session`, `Bad MAC`) are still dropped.
+
+> Symptom to recognise: a session that reports `open`, answers outgoing calls and
+> keeps saving its session, but receives nothing. If the auto-reported status also
+> repeats every ~50 minutes, check for a missing protocol ack on the `<status>`
+> stanza (see the issue tracker) before blaming the flow.
+
 ## Usernames and LID senders
 
 WhatsApp users with a **username** are addressed by a LID (`<id>@lid`) instead of a
