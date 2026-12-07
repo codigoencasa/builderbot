@@ -67,6 +67,16 @@ import { parseWaVersion, resolveWaVersion } from './waVersion'
 
 const WA_VERSION_REJECTED = 405
 
+/**
+ * Baileys entrega con `type: 'append'` todo lo que WhatsApp retuvo mientras el socket estaba caído
+ * (upsert offline). Descartarlo hacía que el bot "se recuperara" sin ver nunca esos mensajes: el
+ * cliente escribía, el bot seguía vivo y la respuesta no llegaba a nadie.
+ * `notify` es el mensaje en vivo; ambos son mensajes reales que el flujo debe procesar.
+ */
+const PROCESSED_UPSERT_TYPES: ReadonlyArray<MessageUpsertType> = ['notify', 'append']
+
+const isProcessedUpsertType = (type: MessageUpsertType): boolean => PROCESSED_UPSERT_TYPES.includes(type)
+
 class BaileysProvider extends ProviderClass<WASocket> {
     public globalVendorArgs: BaileyGlobalVendorArgs = {
         name: `bot`,
@@ -688,7 +698,7 @@ class BaileysProvider extends ProviderClass<WASocket> {
                     type: MessageUpsertType
                     messages: WAMessage[]
                 }
-                if (type !== 'notify') return
+                if (!isProcessedUpsertType(type)) return
 
                 const pingMessageSync = async (_messageCtx: proto.IWebMessageInfo) => {
                     if (!this.mapSet.has(_messageCtx?.key?.remoteJid)) {
