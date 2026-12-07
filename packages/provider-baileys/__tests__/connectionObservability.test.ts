@@ -1,25 +1,30 @@
 /**
  * LAYER: Infrastructure (tests)
- * Contains: connectionObservability — la línea de cierre de conexión y el stream que la hace observable.
+ * Contains: connectionObservability — la línea de cierre de conexión y su salida observable.
  * Rules: Spec junto a su módulo fuente; sin red, sin base de datos, sin archivos.
  * BigO: O(1) score:5
- * keywords: [connectionObservability, buildConnectionCloseLine, createTeeStream, lastDisconnect, streamError]
- * GOAL: Un cierre de conexión deja una línea con su causa en el stream observable, no solo en un archivo.
+ * keywords: [connectionObservability, buildConnectionCloseLine, writeConnectionClose, lastDisconnect, streamError]
+ * GOAL: Un cierre de conexión deja una línea con su causa en el stream observable, no solo en un archivo,
+ * y nada más del logger del provider (JIDs, errores crudos) llega a ese stream.
  */
 import { describe, expect, test } from '@jest/globals'
-import { Writable } from 'stream'
+import { readFileSync } from 'fs'
+import { join } from 'path'
 
-import { buildConnectionCloseLine, createTeeStream, streamErrorOf } from '../src/connectionObservability'
+import { buildConnectionCloseLine, streamErrorOf, writeConnectionClose } from '../src/connectionObservability'
 
-const collect = (): { stream: Writable; text: () => string } => {
+const collect = (): { log: (line: string) => void; write: (chunk: string) => boolean; text: () => string } => {
     const chunks: string[] = []
-    const stream = new Writable({
-        write(chunk, _encoding, callback) {
-            chunks.push(String(chunk))
-            callback()
+    return {
+        log: (line: string) => {
+            chunks.push(`${line}\n`)
         },
-    })
-    return { stream, text: () => chunks.join('') }
+        write: (chunk: string) => {
+            chunks.push(chunk)
+            return true
+        },
+        text: () => chunks.join(''),
+    }
 }
 
 describe('connectionObservability', () => {
@@ -55,31 +60,41 @@ describe('connectionObservability', () => {
         })
     })
 
-    describe('createTeeStream', () => {
-        test('writes every chunk to the file and to the observable stream', () => {
+    describe('writeConnectionClose', () => {
+        test('writes the close line to the provider log and to the observable stream', () => {
             const file = collect()
             const stdout = collect()
-            const tee = createTeeStream(file.stream, stdout.stream)
 
-            tee.write('connection closed status=428\n')
+            writeConnectionClose({ file, observable: stdout }, { statusCode: 428, reason: 'Connection Closed' })
 
             expect(file.text()).toContain('connection closed status=428')
             expect(stdout.text()).toContain('connection closed status=428')
+            expect(stdout.text().endsWith('\n')).toBe(true)
         })
 
-        test('keeps the observable stream alive when the file stream fails', () => {
+        test('keeps the observable line when the provider log throws', () => {
             const stdout = collect()
-            const broken = new Writable({
-                write(_chunk, _encoding, callback) {
-                    callback(new Error('disk full'))
+            const broken = {
+                log: () => {
+                    throw new Error('disk full')
                 },
-            })
-            const tee = createTeeStream(broken, stdout.stream)
-            tee.on('error', () => undefined)
+            }
 
-            tee.write('still visible\n')
+            expect(() =>
+                writeConnectionClose({ file: broken, observable: stdout }, { statusCode: 515, reason: 'x' })
+            ).not.toThrow()
+            expect(stdout.text()).toContain('status=515')
+        })
+    })
 
-            expect(stdout.text()).toContain('still visible')
+    describe('provider logger', () => {
+        test('keeps writing only to its log file, so JIDs and raw errors never reach stdout', () => {
+            const source = readFileSync(join(__dirname, '../src/bailey.ts'), 'utf8')
+            const consoleInit = source.match(/this\.logger = new Console\(\{([\s\S]*?)\}\)/)?.[1] ?? ''
+
+            expect(consoleInit).toContain('stdout: this.logStream')
+            expect(consoleInit).toContain('stderr: this.logStream')
+            expect(consoleInit).not.toContain('process.')
         })
     })
 })

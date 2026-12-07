@@ -1,15 +1,13 @@
 /**
  * LAYER: Infrastructure
- * Contains: connectionObservability — la línea de cierre de conexión y el stream que la vuelve observable.
- * Rules: Sin frameworks, sin I/O propio. Puro salvo el tee, que solo reescribe chunks.
+ * Contains: connectionObservability — la línea de cierre de conexión y su salida observable.
+ * Rules: Sin frameworks, sin I/O propio: los destinos se inyectan.
  * BigO: O(1) score:5
- * keywords: [connectionObservability, buildConnectionCloseLine, createTeeStream, streamErrorOf, lastDisconnect]
+ * keywords: [connectionObservability, buildConnectionCloseLine, writeConnectionClose, streamErrorOf, lastDisconnect]
  * GOAL: Que un cierre de conexión deje su causa en el stream observable (stdout) y no solo en
  * `baileys.log`: un diagnóstico de «sesión abierta y sorda» empezaba leyendo un archivo dentro del
  * contenedor que nadie ve desde la plataforma.
  */
-import { Writable } from 'stream'
-
 /** Lo que un `connection.update` con `connection: 'close'` sabe de su propio cierre. */
 export type ConnectionCloseInput = {
     statusCode?: number | null
@@ -49,27 +47,28 @@ export const buildConnectionCloseLine = (input: ConnectionCloseInput): string =>
     return `[baileys] connection closed status=${status} reason=${reason}${node ? ` node=${node}` : ''}`
 }
 
-/**
- * Escribe cada chunk en dos destinos. El primario es el archivo de siempre; el secundario es el
- * stream observable. Un destino roto no puede tumbar el otro: el log de diagnóstico es lo último
- * que se puede perder.
- */
-export const createTeeStream = (primary: NodeJS.WritableStream, secondary: NodeJS.WritableStream): Writable => {
-    primary.on?.('error', () => undefined)
+export type ConnectionCloseSinks = {
+    /** El log del provider (`baileys.log`) */
+    file: { log: (line: string) => void }
+    /** El stream que la plataforma recolecta (stdout del contenedor) */
+    observable: { write: (chunk: string) => boolean }
+}
 
-    return new Writable({
-        write(chunk, _encoding, callback) {
-            try {
-                primary.write(chunk)
-            } catch {
-                // El archivo de log es best-effort: no interrumpe la escritura observable.
-            }
-            try {
-                secondary.write(chunk)
-            } catch {
-                // Ídem al revés.
-            }
-            callback()
-        },
-    })
+/**
+ * Escribe la línea de cierre en el log del provider y en el stream observable. Solo esta línea
+ * sale a stdout: el resto del logger del provider lleva JIDs y errores crudos y se queda en su
+ * archivo. Un destino roto no puede tumbar el otro.
+ */
+export const writeConnectionClose = (sinks: ConnectionCloseSinks, input: ConnectionCloseInput): void => {
+    const line = `[${new Date().toISOString()}] ${buildConnectionCloseLine(input)}`
+    try {
+        sinks.file.log(line)
+    } catch {
+        // El archivo de log es best-effort: no interrumpe la línea observable.
+    }
+    try {
+        sinks.observable.write(`${line}\n`)
+    } catch {
+        // Ídem al revés.
+    }
 }

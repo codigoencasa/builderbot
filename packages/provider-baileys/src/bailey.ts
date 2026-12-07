@@ -10,7 +10,6 @@ import { ProviderClass, utils } from '@builderbot/bot'
 import type { BotContext, Button, SendOptions } from '@builderbot/bot/dist/types'
 import type { Boom } from '@hapi/boom'
 import { Console } from 'console'
-import { buildConnectionCloseLine, createTeeStream, streamErrorOf } from './connectionObservability'
 import type { PathOrFileDescriptor } from 'fs'
 import { createReadStream, createWriteStream, readFileSync } from 'fs'
 import { readFile, writeFile } from 'fs/promises'
@@ -45,6 +44,7 @@ import {
     WAVersion,
     WABrowserDescription,
 } from './baileyWrapper'
+import { streamErrorOf, writeConnectionClose } from './connectionObservability'
 import {
     createLidCache,
     extractAndCacheLidFromMessage,
@@ -151,11 +151,9 @@ class BaileysProvider extends ProviderClass<WASocket> {
             emitClose: true,
         })
 
-        // El log de Baileys vive en un archivo dentro del contenedor: sin el tee, ni el cierre de
-        // conexión ni su causa llegan al stream que la plataforma puede observar.
         this.logger = new Console({
-            stdout: createTeeStream(this.logStream, process.stdout),
-            stderr: createTeeStream(this.logStream, process.stderr),
+            stdout: this.logStream,
+            stderr: this.logStream,
         })
 
         this.msgRetryCounterCache = new NodeCache({
@@ -563,14 +561,11 @@ class BaileysProvider extends ProviderClass<WASocket> {
 
                 /** Connection closed for various reasons */
                 if (connection === 'close') {
-                    // Estado, motivo y —cuando Baileys lo expone— el nodo del stream error
-                    // (`ack/status` es el que produce la sesión abierta y sorda).
-                    this.logger.log(
-                        `[${new Date().toISOString()}] ${buildConnectionCloseLine({
-                            ...streamErrorOf(lastDisconnect),
-                            statusCode,
-                            reason,
-                        })}`
+                    // `baileys.log` no se recolecta: el cierre y su nodo de razón (`ack/status` es el de
+                    // la sesión abierta y sorda) también van a stdout. Nada más del logger sale de ahí.
+                    writeConnectionClose(
+                        { file: this.logger, observable: process.stdout },
+                        { ...streamErrorOf(lastDisconnect), statusCode, reason }
                     )
 
                     // T7: never delete auth material automatically. The host
