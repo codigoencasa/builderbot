@@ -44,6 +44,7 @@ import {
     WAVersion,
     WABrowserDescription,
 } from './baileyWrapper'
+import { streamErrorOf, writeConnectionClose } from './connectionObservability'
 import {
     createLidCache,
     extractAndCacheLidFromMessage,
@@ -568,8 +569,11 @@ class BaileysProvider extends ProviderClass<WASocket> {
 
                 /** Connection closed for various reasons */
                 if (connection === 'close') {
-                    this.logger.log(
-                        `[${new Date().toISOString()}] Connection closed. Status: ${statusCode}, Reason: ${reason}`
+                    // `baileys.log` no se recolecta: el cierre y su nodo de razón (`ack/status` es el de
+                    // la sesión abierta y sorda) también van a stdout. Nada más del logger sale de ahí.
+                    writeConnectionClose(
+                        { file: this.logger, observable: process.stdout },
+                        { ...streamErrorOf(lastDisconnect), statusCode, reason }
                     )
 
                     // T7: never delete auth material automatically. The host
