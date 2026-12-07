@@ -10,6 +10,7 @@ import { ProviderClass, utils } from '@builderbot/bot'
 import type { BotContext, Button, SendOptions } from '@builderbot/bot/dist/types'
 import type { Boom } from '@hapi/boom'
 import { Console } from 'console'
+import { buildConnectionCloseLine, createTeeStream, streamErrorOf } from './connectionObservability'
 import type { PathOrFileDescriptor } from 'fs'
 import { createReadStream, createWriteStream, readFileSync } from 'fs'
 import { readFile, writeFile } from 'fs/promises'
@@ -150,9 +151,11 @@ class BaileysProvider extends ProviderClass<WASocket> {
             emitClose: true,
         })
 
+        // El log de Baileys vive en un archivo dentro del contenedor: sin el tee, ni el cierre de
+        // conexión ni su causa llegan al stream que la plataforma puede observar.
         this.logger = new Console({
-            stdout: this.logStream,
-            stderr: this.logStream,
+            stdout: createTeeStream(this.logStream, process.stdout),
+            stderr: createTeeStream(this.logStream, process.stderr),
         })
 
         this.msgRetryCounterCache = new NodeCache({
@@ -560,8 +563,14 @@ class BaileysProvider extends ProviderClass<WASocket> {
 
                 /** Connection closed for various reasons */
                 if (connection === 'close') {
+                    // Estado, motivo y —cuando Baileys lo expone— el nodo del stream error
+                    // (`ack/status` es el que produce la sesión abierta y sorda).
                     this.logger.log(
-                        `[${new Date().toISOString()}] Connection closed. Status: ${statusCode}, Reason: ${reason}`
+                        `[${new Date().toISOString()}] ${buildConnectionCloseLine({
+                            ...streamErrorOf(lastDisconnect),
+                            statusCode,
+                            reason,
+                        })}`
                     )
 
                     // T7: never delete auth material automatically. The host
