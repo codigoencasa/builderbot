@@ -1,22 +1,19 @@
-# Validate documentation PRs without publishing an alpha
+# Dev releases: an alpha is published only after the merge into `builderbot-dev`
 
-Use a `docs/` head branch for documentation PRs targeting `builderbot-dev`.
-The dev workflow still runs tests, builds packages and checks generated templates, but skips the entire alpha-release job for these PRs, including npm authentication and version changes.
-Draft status alone does **not** prevent an alpha release.
+Every PR targeting `builderbot-dev` runs the dev workflow's validation (tests, build, generated templates and this guard), but never the alpha-release job.
+The alpha is published when the PR is accepted: merging it pushes to `builderbot-dev`, and that push runs the same workflow with the release job enabled.
+Opening, updating or re-running a PR never authenticates against npm, bumps versions or publishes.
 
 ## Release policy
 
 | Event | Alpha-release job |
 | --- | --- |
-| Same-repository PR with head branch `docs/*` | Skipped; validation still runs. |
-| Other same-repository PR to `builderbot-dev` | Existing alpha publication behavior is unchanged. |
-| Fork PR to `builderbot-dev` | Skipped because fork PRs do not receive repository secrets. |
-| Manual `workflow_dispatch` with `dry_run: true` | Existing auth/report-only behavior; no version bump or publish. |
-| Manual `workflow_dispatch` with `dry_run: false` | Existing explicit manual release behavior. |
+| Any PR to `builderbot-dev` (same repository or fork, any head branch) | Skipped; validation still runs. |
+| Push to `builderbot-dev` (a merged PR or a direct push) | Publishes `<version>-alpha.<run_number>` with dist-tag `alpha`, after tests and build pass. |
+| Manual `workflow_dispatch` with `dry_run: true` | Auth/report-only; no version bump or publish. |
+| Manual `workflow_dispatch` with `dry_run: false` | Explicit manual release. |
 
-This is a **branch-name rule**, not a file-content detector. `docs/readme` is protected; `feature/docs` and `docs-update` are not.
-GitHub's `startsWith` comparison ignores case. The rule does not disable or authorize manual releases.
-Keep the `docs/` prefix if a documentation PR is renamed or reconstructed.
+PR validation runs are cancelled when a newer commit arrives on the same PR. A running publication on `builderbot-dev` is never cancelled: two quick merges queue one after the other, so no alpha is left half published.
 
 ## Verify the guard locally
 
@@ -24,12 +21,5 @@ Keep the `docs/` prefix if a documentation PR is renamed or reconstructed.
 node --test scripts/tests/dev-release-guard.test.mjs
 ```
 
-The tests read the actual workflow conditions and cover documentation PRs, non-doc PRs, forks and both manual-dispatch modes without using credentials, modifying package versions or invoking npm publication.
+The tests read the actual workflow triggers and conditions and cover PRs (including forks), pushes to `builderbot-dev` and other branches, cancellation and both manual-dispatch modes, without credentials, version changes or npm publication.
 The dev test job runs this command before any release can become eligible.
-No npm token or manual workflow dispatch is needed to verify the rule.
-
-## Documentation delivery
-
-The clean dev-based chain replaces the earlier stable-based PRs; it does not import unrelated stable version/test/release commits.
-Review the CI guard on the tracker, then integrate its documentation child PRs into that tracker in order. Keep the tracker draft until the children are integrated and combined CI passes.
-No merge or npm publication is part of preparing these PRs. Website changes remain separate work in the website repository.
