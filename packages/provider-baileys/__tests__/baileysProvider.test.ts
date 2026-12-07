@@ -1000,6 +1000,22 @@ describe('#BaileysProvider', () => {
             expect(resul).toBeUndefined()
         })
 
+        test('Processes the backlog WhatsApp queued while the socket was down (upsert type append)', async () => {
+            // Arrange: Baileys delivers retained messages with type 'append', not 'notify'.
+            // Dropping them silently means the bot "recovers" and still never sees them.
+            const mockMessage = {
+                message: { conversation: 'te escribi mientras estabas caido' },
+                pushName: 'Sender Name',
+                key: { remoteJid: phoneNumber, id: 'BAE5AAAA', fromMe: false },
+            }
+
+            // Act
+            await provider['busEvents']()[0].func({ messages: [mockMessage], type: 'append' })
+
+            // Assert
+            expect(provider.emit).toHaveBeenCalled()
+        })
+
         test('Should return undefine if the type message is equal from EPHEMERAL_SETTING', async () => {
             // Arrange
             const message = {
