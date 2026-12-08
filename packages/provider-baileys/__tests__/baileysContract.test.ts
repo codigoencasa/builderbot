@@ -8,6 +8,8 @@
  */
 import { beforeAll, describe, expect, test } from '@jest/globals'
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 
 /**
@@ -157,4 +159,80 @@ describe('#baileysRuntimeContract', () => {
             expect(actual?.fields).toEqual(expected.fields)
         })
     }
+})
+
+/**
+ * This floor check is dependency-specific: `engines.node` is what npm installs on, and a
+ * consumed baileys release that already requires a higher Node than this package advertises
+ * would break installs. The workspace-wide rule (every manifest, lower-bound only) lives in
+ * `scripts/tests/node-floor.test.mjs`, so it is not restated here.
+ */
+const readEnginesNode = (manifestPath: string): string => {
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { engines?: { node?: string } }
+    const range = manifest.engines?.node
+
+    if (!range) {
+        throw new Error(`${manifestPath} declares no engines.node range to compare`)
+    }
+
+    return range
+}
+
+type Bound = [number, number, number]
+
+/** `^20.3.0` -> 20.3.0, `>=21.0.0` -> 21.0.0, `>=18` -> 18.0.0: the clause's own numeric lower bound. */
+const parseLowerBound = (clause: string): Bound => {
+    const match = clause.match(/(\d+)(?:\.(\d+))?(?:\.(\d+))?/)
+
+    if (!match) {
+        throw new Error(`engines.node clause "${clause}" carries no numeric lower bound`)
+    }
+
+    return [Number(match[1]), Number(match[2] ?? 0), Number(match[3] ?? 0)]
+}
+
+const compareBounds = (left: Bound, right: Bound): number => {
+    for (let index = 0; index < 3; index += 1) {
+        if (left[index] !== right[index]) {
+            return left[index] - right[index]
+        }
+    }
+
+    return 0
+}
+
+/** The lowest version an `||`-joined range still admits. */
+const lowestFloor = (range: string): Bound =>
+    range
+        .split('||')
+        .map((clause) => clause.trim())
+        .filter(Boolean)
+        .map(parseLowerBound)
+        .reduce((lowest, bound) => (compareBounds(bound, lowest) < 0 ? bound : lowest))
+
+const providerManifestPath = path.join(packageDir, 'package.json')
+const providerNodeRange = readEnginesNode(providerManifestPath)
+
+describe('#baileysNodeFloorContract', () => {
+    test('never declares a node floor lower than the installed baileys release', () => {
+        const baileysManifestPath = createRequire(providerManifestPath).resolve('baileys/package.json')
+        const baileysNodeRange = readEnginesNode(baileysManifestPath)
+        const providerFloor = lowestFloor(providerNodeRange)
+        const baileysFloor = lowestFloor(baileysNodeRange)
+        const providerAtLeastBaileys = compareBounds(providerFloor, baileysFloor) >= 0
+
+        expect({
+            providerNodeRange,
+            providerFloor: providerFloor.join('.'),
+            baileysNodeRange,
+            baileysFloor: baileysFloor.join('.'),
+            providerAtLeastBaileys,
+        }).toEqual({
+            providerNodeRange,
+            providerFloor: providerFloor.join('.'),
+            baileysNodeRange,
+            baileysFloor: baileysFloor.join('.'),
+            providerAtLeastBaileys: true,
+        })
+    })
 })

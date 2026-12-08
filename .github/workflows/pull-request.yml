@@ -87,6 +87,11 @@ jobs:
             - name: Typecheck provider-baileys
               run: pnpm exec tsc -p packages/provider-baileys/tsconfig.json --noEmit --skipLibCheck
 
+            # Workspace rule: every engines.node clause in a tracked manifest must be a
+            # Node 20.3+ lower bound, so a relapse to 18 fails here and not after publish.
+            - name: Check Node floor
+              run: node --test scripts/tests/node-floor.test.mjs
+
             # Nx caches task output, so a CI checkout without cache runs every suite.
             # Measured on the default branch: ~2 minutes uncached.
             - name: Run package tests

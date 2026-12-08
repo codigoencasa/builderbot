@@ -10,7 +10,7 @@ También agradecemos los aportes económicos, que utilizaremos para diversos fin
 
 __Requisitos:__
 Para poder aportar al proyecto necesitarás tener:
-- __[Node.js](https://nodejs.org/es/download/)__ con una versión compatible con la dependencia `sharp`: `^18.17.0 || ^20.3.0 || >=21.0.0` (definida en el campo `engines` de `packages/bot/package.json`).
+- __[Node.js](https://nodejs.org/es/download/)__ con una versión compatible con la dependencia `sharp`: `^20.3.0 || >=21.0.0` (definida en el campo `engines` de `packages/bot/package.json`).
 - __[pnpm](https://pnpm.io/cli/install)__ como administrador de paquetes. Puedes seguir el enlace para saber cómo instalarlo.
 - __[VSCode](https://code.visualstudio.com/download)__ es el editor de código que recomendamos, ya que cuenta con plugins útiles.
 - __[Conventional Commits](https://marketplace.visualstudio.com/items?itemName=vivaxy.vscode-conventional-commits&ssr=false#overview)__ es un plugin de VSCode que te ayudará a crear commits semánticos, siguiendo buenas prácticas.
