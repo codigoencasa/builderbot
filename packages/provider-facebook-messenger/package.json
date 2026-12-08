@@ -1,6 +1,6 @@
 {
     "name": "@builderbot/provider-facebook-messenger",
-    "version": "1.5.2",
+    "version": "1.6.0",
     "description": "Provider for Facebook Messenger",
     "keywords": [
         "facebook",
