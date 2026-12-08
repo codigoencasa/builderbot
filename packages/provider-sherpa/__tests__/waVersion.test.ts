@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, jest, test } from '@jest/globals'
+import { DEFAULT_CONNECTION_CONFIG } from 'whaileys'
 
 import * as wrapper from '../src/sherpaWrapper'
 import { BUNDLED_WA_VERSION, parseWaVersion, resolveWaVersion } from '../src/waVersion'
@@ -10,6 +11,34 @@ jest.mock('../src/sherpaWrapper', () => ({
 
 const whaileysLookup = jest.mocked(wrapper.fetchLatestBaileysVersion)
 const waWebLookup = jest.mocked(wrapper.fetchLatestWaWebVersion)
+
+const formatVersion = (version: readonly number[]): string => `[${version.join(',')}]`
+
+/** Component-wise comparison of [major, minor, build]; negative when `left` is older. */
+const compareVersion = (left: readonly number[], right: readonly number[]): number => {
+    for (let index = 0; index < Math.max(left.length, right.length); index++) {
+        const difference = (left[index] ?? 0) - (right[index] ?? 0)
+        if (difference !== 0) return difference
+    }
+    return 0
+}
+
+describe('#BUNDLED_WA_VERSION', () => {
+    test('pins the WA Web version validated against WhatsApp via baileys 7.0.2', () => {
+        // Source of truth: baileys 7.0.2 (DEFAULT_CONNECTION_CONFIG.version), validated against
+        // live WhatsApp. whaileys 6.3.8 ships [2,3000,1028340218], which WhatsApp rejects with
+        // 405, so whaileys' own constant must never become this snapshot.
+        expect(BUNDLED_WA_VERSION).toEqual([2, 3000, 1056491763])
+    })
+
+    test('stays newer than the version whaileys 6.3.8 ships (2.3000.1028340218, rejected with 405)', () => {
+        const shippedByWhaileys = [...DEFAULT_CONNECTION_CONFIG.version]
+        // whaileys 6.3.8 ships this value itself and this package documents it as rejected with
+        // 405, so the snapshot must never follow whaileys' constant.
+        expect(formatVersion(shippedByWhaileys)).toBe('[2,3000,1028340218]')
+        expect(compareVersion(BUNDLED_WA_VERSION, shippedByWhaileys)).toBeGreaterThan(0)
+    })
+})
 
 describe('#parseWaVersion', () => {
     const valid: [string, unknown][] = [

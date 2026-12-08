@@ -204,6 +204,42 @@ describe('#BaileysProvider', () => {
             const result = await provider['getMessage']({ remoteJid: '123@s.whatsapp.net', id: 'out-1' })
             expect(result).toEqual({ conversation: 'hello' })
         })
+
+        // Baileys 7.0.2 (GHSA-mchp-4q3r-rw7m) answers a retry receipt with `getMessage({ ...key, fromMe: true })`.
+        // A message the bot received must never come back there, or the bot re-sends it as its own.
+        test('does not answer a retry (fromMe) with a message the bot received', async () => {
+            const received = {
+                message: { conversation: 'mensaje del cliente' },
+                key: { remoteJid: phoneNumber, id: 'in-1', fromMe: false },
+            }
+            await provider['busEvents']()[0].func({ messages: [received], type: 'notify' })
+
+            const result = await provider['getMessage']({ remoteJid: phoneNumber, id: 'in-1', fromMe: true })
+
+            expect(result).toBeUndefined()
+        })
+
+        test('still finds a received message when the lookup is not for an own message', async () => {
+            const received = {
+                message: { conversation: 'mensaje del cliente' },
+                key: { remoteJid: phoneNumber, id: 'in-2', fromMe: false },
+            }
+            await provider['busEvents']()[0].func({ messages: [received], type: 'notify' })
+
+            const result = await provider['getMessage']({ remoteJid: phoneNumber, id: 'in-2', fromMe: false })
+
+            expect(result).toEqual({ conversation: 'mensaje del cliente' })
+        })
+
+        test('still answers a retry (fromMe) with a message the bot sent', async () => {
+            const sent = { key: { id: 'out-2', fromMe: true }, message: { conversation: 'hola' } }
+            provider.vendor = { sendMessage: (jest.fn() as any).mockResolvedValue(sent) } as any
+            await provider.sendText('123@s.whatsapp.net', 'hola')
+
+            const result = await provider['getMessage']({ remoteJid: '123@s.whatsapp.net', id: 'out-2', fromMe: true })
+
+            expect(result).toEqual({ conversation: 'hola' })
+        })
     })
 
     describe('#saveFile', () => {

@@ -29,8 +29,9 @@ Guide for agentic coding tools working in this repository.
   `zones/extras/tiktok/`), otherwise the generator overwrites them.
 
 ## Runtime Expectations
-- Root engines: Node `>=18`, pnpm `>=8.6.12`.
-- `CONTRIBUTING.md` recommends Node 20+.
+- Root engines: Node `^20.3.0 || >=21.0.0`, pnpm `>=8.6.12`.
+- `CONTRIBUTING.md` requires Node `^20.3.0 || >=21.0.0` (floor `20.3.0`, proven by
+  `scripts/tests/node-floor.test.mjs`).
 - CI workflows use Node `22.20.0`.
 - Safe default for agents: Node 22 + pnpm 9.
 

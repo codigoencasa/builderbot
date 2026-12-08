@@ -26,8 +26,8 @@ export interface ResolveWaVersionOptions {
 
 type VersionLookup = () => Promise<{ version?: unknown; error?: unknown } | undefined>
 
-/** WA Web version shipped by the pinned Baileys release (rc14); keep in sync on upgrades. */
-export const BUNDLED_WA_VERSION: WAVersion = [2, 3000, 1043857760]
+/** WA Web version shipped by the pinned Baileys release (7.1.1); keep in sync on upgrades. */
+export const BUNDLED_WA_VERSION: WAVersion = [2, 3000, 1057620564]
 
 export const WA_VERSION_LOOKUP_TIMEOUT_MS = 5000
 

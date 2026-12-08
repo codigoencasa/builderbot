@@ -108,12 +108,13 @@
         "standard-version": "^9.5.0",
         "tslib": "^2.8.1",
         "tsm": "^2.3.0",
+        "typescript": "5.8.2",
         "typescript-eslint": "^8.49.0",
         "uvu": "^0.5.6"
     },
     "packageManager": "pnpm@9.0.6",
     "engines": {
-        "node": "^18.17.0 || ^20.3.0 || >=21.0.0",
+        "node": "^20.3.0 || >=21.0.0",
         "npm": "please-use-pnpm",
         "yarn": "please-use-pnpm",
         "pnpm": ">=8.6.12"
@@ -121,7 +122,8 @@
     "author": "Leifer Mendez <leifer.contacto@gmail.com>",
     "pnpm": {
         "overrides": {
-            "handlebars": "^4.7.10"
+            "handlebars": "^4.7.10",
+            "protococktail": "2.1057788672.0"
         }
     }
 }

@@ -35,7 +35,7 @@
   ],
   "command": {
     "version": {
-      "allowBranch": "*",
+      "allowBranch": "**",
       "ignoreChanges": [
         "**/*"
       ],

@@ -44,6 +44,7 @@ import {
     WAVersion,
     WABrowserDescription,
 } from './baileyWrapper'
+import { streamErrorOf, writeConnectionClose } from './connectionObservability'
 import {
     createLidCache,
     extractAndCacheLidFromMessage,
@@ -394,12 +395,20 @@ class BaileysProvider extends ProviderClass<WASocket> {
         }
     }
 
-    protected getMessage = async (key: { remoteJid: string; id: string }): Promise<proto.IMessage | undefined> => {
+    protected getMessage = async (key: {
+        remoteJid: string
+        id: string
+        fromMe?: boolean | null
+    }): Promise<proto.IMessage | undefined> => {
         if (!key.id) return undefined
 
         // Baileys contract: `undefined` on miss so it can trigger a retry.
         // Returning `{}` makes Baileys believe the message was found (H3).
-        return this.messageCache?.get<proto.IMessage>(`msg:${key.id}`)
+        const sent = this.messageCache?.get<proto.IMessage>(`msg:${key.id}`)
+        // A retry receipt asks with `fromMe: true` and re-sends what it gets as the bot's own
+        // message: only what the bot sent may answer it (GHSA-mchp-4q3r-rw7m).
+        if (key.fromMe) return sent
+        return this.messageCache?.get<proto.IMessage>(`in:${key.id}`) ?? sent
     }
 
     /** Cache outgoing messages so getMessage can answer retry/poll lookups (T1). */
@@ -560,8 +569,11 @@ class BaileysProvider extends ProviderClass<WASocket> {
 
                 /** Connection closed for various reasons */
                 if (connection === 'close') {
-                    this.logger.log(
-                        `[${new Date().toISOString()}] Connection closed. Status: ${statusCode}, Reason: ${reason}`
+                    // `baileys.log` no se recolecta: el cierre y su nodo de razón (`ack/status` es el de
+                    // la sesión abierta y sorda) también van a stdout. Nada más del logger sale de ahí.
+                    writeConnectionClose(
+                        { file: this.logger, observable: process.stdout },
+                        { ...streamErrorOf(lastDisconnect), statusCode, reason }
                     )
 
                     // T7: never delete auth material automatically. The host
@@ -719,7 +731,8 @@ class BaileysProvider extends ProviderClass<WASocket> {
                 for (const messageCtx of messages) {
                     // Almacenar mensaje en cache para poder recuperarlo en getMessage (soluciona iOS "this message can take a while")
                     if (messageCtx?.key?.id && messageCtx?.message) {
-                        this.messageCache?.set(`msg:${messageCtx.key.id}`, messageCtx.message)
+                        const prefix = messageCtx.key.fromMe ? 'msg' : 'in'
+                        this.messageCache?.set(`${prefix}:${messageCtx.key.id}`, messageCtx.message)
                     }
 
                     // Aprender mapeo LID→PN desde mensaje entrante (async, no bloqueante)

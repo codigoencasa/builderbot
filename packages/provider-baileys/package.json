@@ -68,14 +68,14 @@
         "wtfnode": "^0.10.1"
     },
     "dependencies": {
-        "baileys": "7.0.0-rc14",
+        "baileys": "7.1.1",
         "fluent-ffmpeg": "^2.1.2",
         "fs-extra": "^11.3.2",
         "node-cache": "^5.1.2",
         "sharp": "0.33.3"
     },
     "engines": {
-        "node": "^18.17.0 || ^20.3.0 || >=21.0.0"
+        "node": "^20.3.0 || >=21.0.0"
     },
     "gitHead": "4c667603733e1262920fbd919fa388e544f7f707"
 }

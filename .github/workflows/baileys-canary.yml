@@ -1,0 +1,202 @@
+name: 'Baileys canary'
+
+# Weekly, non-blocking early warning: does WhatsApp still accept the WhatsApp Web
+# version provider-baileys would use? It opens a socket with a throwaway auth
+# state and looks for a QR (accepted) or a 405 (version rejected).
+#
+# Two constraints a reader cannot guess:
+#   1. `schedule` only runs from the repository's default branch, so this file is
+#      inert until it reaches `builderbot`: on any other branch the cron never
+#      fires (`workflow_dispatch` still works).
+#   2. The canary is informational in the sense that it never runs on
+#      `pull_request`, never gates a merge and never publishes anything. It still
+#      fails its own run when something is wrong, so no alarm depends on someone
+#      reading an issue list: a rejected version opens one issue *and* fails, a
+#      broken canary fails.
+#
+# Exit codes of scripts/ci/baileys-handshake.mjs:
+#   0  at least one arm got a QR          -> step summary, run succeeds
+#   1  every arm rejected with 405        -> issue (deduplicated) and run fails
+#   2  no arm reached a verdict (network) -> no issue, run fails so the log shows it
+on:
+    schedule:
+        - cron: '0 6 * * 3' # Wednesdays 06:00 UTC, offset from the other workflows
+    workflow_dispatch:
+
+concurrency:
+    group: ${{ github.workflow }}
+    cancel-in-progress: false
+
+permissions:
+    contents: read
+    issues: write
+
+defaults:
+    run:
+        # Explicit bash enables pipefail, so `cmd | tee log` still fails when cmd fails.
+        shell: bash
+
+env:
+    NODE_VERSION: 22.20.0
+    PROVIDER_DIR: packages/provider-baileys
+    GH_TOKEN: ${{ github.token }}
+
+jobs:
+    handshake:
+        name: 'WhatsApp handshake'
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - name: Checkout
+              uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+              with:
+                  persist-credentials: false
+                  submodules: false
+
+            - name: Set up pnpm
+              uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4
+              with:
+                  version: 9.0.6
+                  run_install: false
+
+            - name: Set up Node.js ${{ env.NODE_VERSION }}
+              uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+              with:
+                  node-version: ${{ env.NODE_VERSION }}
+                  cache: pnpm
+
+            - name: Install dependencies
+              run: pnpm install --frozen-lockfile --prefer-offline --reporter=append-only
+
+            # Runs from the provider package: `baileys` is its dependency and pnpm does
+            # not hoist it. The exit code is captured instead of failing the step so the
+            # three outcomes can be told apart further down. `verdict` comes from the
+            # summary JSON, so a crash that never printed one (node exits 1 on a syntax
+            # error) cannot be mistaken for the 405 alarm below.
+            - name: Handshake
+              id: handshake
+              working-directory: ${{ env.PROVIDER_DIR }}
+              run: |
+                  set +e
+                  node ../../scripts/ci/baileys-handshake.mjs 2>&1 | tee /tmp/handshake.log
+                  CODE=${PIPESTATUS[0]}
+                  echo "code=$CODE" >> "$GITHUB_OUTPUT"
+                  grep '^summary=' /tmp/handshake.log | head -n 1 | cut -d= -f2- > /tmp/summary.json
+                  if [ ! -s /tmp/summary.json ]; then echo '{}' > /tmp/summary.json; fi
+                  VERDICT=$(node --input-type=module <<'NODE'
+                  import { readFileSync } from 'node:fs'
+                  try {
+                      const summary = JSON.parse(readFileSync('/tmp/summary.json', 'utf8'))
+                      process.stdout.write(String(summary.verdict ?? 'missing'))
+                  } catch {
+                      process.stdout.write('missing')
+                  }
+                  NODE
+                  )
+                  echo "verdict=$VERDICT" >> "$GITHUB_OUTPUT"
+                  exit 0
+
+            - name: Report verdict
+              if: always()
+              env:
+                  CODE: ${{ steps.handshake.outputs.code }}
+              run: |
+                  node --input-type=module <<'NODE'
+                  import { appendFileSync, readFileSync } from 'node:fs'
+                  const cell = (value) => (value === null || value === undefined ? '-' : String(value))
+                  let summary = {}
+                  try {
+                      summary = JSON.parse(readFileSync('/tmp/summary.json', 'utf8'))
+                  } catch {
+                      summary = {}
+                  }
+                  const lines = [
+                      '### Baileys canary',
+                      '',
+                      '| arm | source | version | outcome | status |',
+                      '|---|---|---|---|---|',
+                      `| bundled | - | ${cell(summary.bundled?.version)} | ${cell(summary.bundled?.outcome)} | ${cell(summary.bundled?.status)} |`,
+                      `| live | ${cell(summary.live?.source)} | ${cell(summary.live?.version)} | ${cell(summary.live?.outcome)} | ${cell(summary.live?.status)} |`,
+                      '',
+                      `Verdict: **${cell(summary.verdict)}** (handshake exit code \`${process.env.CODE}\`)`,
+                      '',
+                  ]
+                  appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n')
+                  NODE
+
+            # Every candidate version was rejected with 405: nobody can connect. Comment
+            # on the open issue when one exists so a weekly alarm does not file a
+            # duplicate every seven days. The verdict guard keeps a crashed script out.
+            - name: Report rejected versions
+              if: steps.handshake.outputs.code == '1' && steps.handshake.outputs.verdict == 'rejected'
+              env:
+                  TITLE: '[provider-baileys] WhatsApp rejected every candidate version'
+                  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+              run: |
+                  set -euo pipefail
+
+                  node --input-type=module <<'NODE'
+                  import { readFileSync, writeFileSync } from 'node:fs'
+                  const summary = JSON.parse(readFileSync('/tmp/summary.json', 'utf8'))
+                  const cell = (value) => (value === null || value === undefined ? '-' : String(value))
+                  const body = [
+                      `The weekly [Baileys canary](${process.env.RUN_URL}) opened a socket with every candidate WhatsApp Web version and WhatsApp rejected all of them with \`405\`.`,
+                      '',
+                      '| arm | source | version | outcome | status |',
+                      '|---|---|---|---|---|',
+                      `| bundled | - | ${cell(summary.bundled?.version)} | ${cell(summary.bundled?.outcome)} | ${cell(summary.bundled?.status)} |`,
+                      `| live | ${cell(summary.live?.source)} | ${cell(summary.live?.version)} | ${cell(summary.live?.outcome)} | ${cell(summary.live?.status)} |`,
+                      '',
+                      'Raw summary:',
+                      '',
+                      '```json',
+                      JSON.stringify(summary),
+                      '```',
+                      '',
+                      '> Informational canary: it does not gate any merge and publishes nothing. When this issue stays red for a while, pick a newer WhatsApp Web version in `packages/provider-baileys/src/waVersion.ts`.',
+                      '',
+                  ].join('\n')
+                  writeFileSync('/tmp/issue-body.md', body)
+                  NODE
+
+                  # Search on the distinctive part of the title (no brackets, so no search
+                  # grammar surprises) and decide on an exact title match below.
+                  gh issue list --state open --search "in:title \"WhatsApp rejected every candidate version\"" --limit 100 --json number,title > /tmp/issues.json
+                  EXISTING=$(node --input-type=module <<'NODE'
+                  import { readFileSync } from 'node:fs'
+                  const issues = JSON.parse(readFileSync('/tmp/issues.json', 'utf8'))
+                  const match = issues.find((issue) => issue.title === process.env.TITLE)
+                  if (match) process.stdout.write(String(match.number))
+                  NODE
+                  )
+
+                  if [ -n "$EXISTING" ]; then
+                      echo "::warning::WhatsApp rejected every candidate version, commenting on #$EXISTING"
+                      gh issue comment "$EXISTING" --body-file /tmp/issue-body.md
+                  else
+                      echo "::warning::WhatsApp rejected every candidate version, opening an issue"
+                      gh issue create --title "$TITLE" --body-file /tmp/issue-body.md
+                  fi
+
+            # The issue is the durable record, but a weekly run that only stays green is
+            # easy to miss. The alarm has to be visible where failures are looked at, and
+            # it has to ring again every week until the pinned version is fixed.
+            - name: Fail when WhatsApp rejected every candidate version
+              if: steps.handshake.outputs.code == '1' && steps.handshake.outputs.verdict == 'rejected'
+              run: |
+                  echo "::error::WhatsApp rejected every WhatsApp Web version the provider could use, so nobody can connect. The tracking issue was opened or updated by the previous step."
+                  echo "Every candidate version was rejected with 405; see the deduplicated issue above." >> "$GITHUB_STEP_SUMMARY"
+                  exit 1
+
+            # Exit code 2 (and anything unexpected, including a run that printed no
+            # summary) is a canary problem, not a product problem: no issue, but the run
+            # must be visible as failed in the log.
+            - name: Fail when no arm reached a verdict
+              if: steps.handshake.outputs.code != '0' && steps.handshake.outputs.verdict != 'rejected'
+              env:
+                  CODE: ${{ steps.handshake.outputs.code }}
+                  VERDICT: ${{ steps.handshake.outputs.verdict }}
+              run: |
+                  echo "::error::The canary could not reach a verdict (handshake exit code ${CODE:-empty}, verdict ${VERDICT}). This is a canary/network problem, not a product alarm: see the log and the summary JSON above."
+                  echo "No issue was opened on purpose; a broken canary must not masquerade as a rejected version." >> "$GITHUB_STEP_SUMMARY"
+                  exit 1

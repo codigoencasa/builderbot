@@ -28,10 +28,11 @@ export interface ResolveWaVersionOptions {
 type VersionLookup = () => Promise<{ version?: unknown; error?: unknown } | undefined>
 
 /**
- * Last version known to be accepted by WhatsApp with whaileys 6.3.8. The version bundled
- * with whaileys 6.3.8 itself (2.3000.1028340218) is rejected with 405.
+ * WA Web version validated against WhatsApp via baileys 7.0.2. whaileys 6.3.8 ships
+ * [2,3000,1028340218], which WhatsApp rejects with 405, so this snapshot must never follow
+ * whaileys' own constant.
  */
-export const BUNDLED_WA_VERSION: WAVersion = [2, 3000, 1043857760]
+export const BUNDLED_WA_VERSION: WAVersion = [2, 3000, 1056491763]
 
 export const WA_VERSION_LOOKUP_TIMEOUT_MS = 5000
 
