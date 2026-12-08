@@ -81,6 +81,12 @@ jobs:
             - name: Install dependencies
               run: pnpm install --frozen-lockfile --prefer-offline --reporter=append-only
 
+            # The provider typechecks against `@builderbot/bot`'s emitted declarations
+            # (`@builderbot/bot/dist/types`), which only exist after a build. Without this
+            # step tsc reports TS2307 for the workspace package itself.
+            - name: Build workspace types
+              run: pnpm exec lerna run build --scope @builderbot/bot --include-dependencies
+
             # Real typecheck of the provider against the installed baileys typings.
             # --skipLibCheck is required: without it tsc exits 2 on errors inside
             # baileys' own .d.ts files, which is not this repository's code.
