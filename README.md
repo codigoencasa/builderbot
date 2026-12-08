@@ -21,6 +21,8 @@
 
 ## Getting Started
 
+**Requirements:** Node.js `>=20.3` (or `>=21`). Node 18 is no longer supported as of `1.6.0`, and the WhatsApp providers install `baileys`, which refuses to install below Node 20.
+
 With this library, you can build automated conversation flows agnostic to the WhatsApp provider, set up automated responses for frequently asked questions, receive and respond to messages automatically, and track interactions with customers. Additionally, you can easily set up triggers to expand functionalities limitlessly.
 
 ```
