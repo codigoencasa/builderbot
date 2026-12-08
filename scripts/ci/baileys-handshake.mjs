@@ -28,12 +28,17 @@
  *
  * The last line is one JSON object the workflow greps:
  *   summary={"bundled":{...},"live":{...},"verdict":"accepted|rejected|inconclusive"}
+ *
+ * The triage itself (which arms produce which exit code) lives in `./baileys-verdict.mjs`,
+ * so it can be tested without WhatsApp; this file only probes and prints.
  */
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+
+import { decideVerdict } from './baileys-verdict.mjs'
 
 /** Hard bound for one arm; a QR arrives in a few seconds when WA accepts. */
 const SOCKET_TIMEOUT_MS = 45_000
@@ -199,32 +204,20 @@ const probe = async (version) => {
     }
 }
 
-const decide = () => {
-    if (arms.bundled.outcome === 'qr' || arms.live.outcome === 'qr') {
-        return { code: 0, verdict: 'accepted', why: 'WhatsApp accepted at least one candidate version' }
-    }
-    // A live lookup that never answered leaves that arm without a verdict, so the
-    // 405 of the bundled arm alone is not enough to claim nobody can connect.
-    if (arms.bundled.outcome === '405' && arms.live.outcome === '405') {
-        return { code: 1, verdict: 'rejected', why: 'every candidate version was rejected with 405' }
-    }
-    return { code: 2, verdict: 'inconclusive', why: 'no arm reached a verdict' }
-}
-
 /** Prints the summary exactly once and exits; every path ends here or through process.exit. */
 const finish = () => {
     if (finished) return
     finished = true
-    const { code, verdict, why } = decide()
+    const { exit, verdict, why } = decideVerdict(arms)
     log(
         `baileys-handshake | bundled | version ${arms.bundled.version ?? 'none'} | ${arms.bundled.outcome} | ${notes.bundled}`
     )
     log(
         `baileys-handshake | live | source ${arms.live.source ?? 'none'} | version ${arms.live.version ?? 'none'} | ${arms.live.outcome} | ${notes.live}`
     )
-    log(`baileys-handshake | verdict ${verdict} (exit ${code}): ${why}`)
+    log(`baileys-handshake | verdict ${verdict} (exit ${exit}): ${why}`)
     log(`summary=${JSON.stringify({ bundled: arms.bundled, live: arms.live, verdict })}`)
-    process.exit(code)
+    process.exit(exit)
 }
 
 // Node's default for an uncaught error is exit code 1, which would masquerade as
