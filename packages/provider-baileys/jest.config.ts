@@ -12,6 +12,9 @@ const config: Config = {
     },
     verbose: true,
     cache: true,
+    // The committed .mjs contract probe and stub live under __tests__/, and jest's
+    // default testMatch would collect them as suites.
+    testPathIgnorePatterns: ['/node_modules/', '<rootDir>/__tests__/fixtures/'],
     // Each suite owns a temporary cwd. Never scan application directories to
     // guess which sessions/logs are test artifacts.
     testEnvironment: '<rootDir>/jest.environment.cjs',
