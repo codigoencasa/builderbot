@@ -1,0 +1,58 @@
+version: 2
+
+# Automated dependency updates land on the development branch only. Promotion to
+# `builderbot` and then `builderbot-prod` (which is what publishes npm `latest`) stays a
+# human decision, so nothing here can put a version in front of users on its own.
+#
+# `baileys` gets its own group because it is the dependency that actually breaks us: it
+# moves with WhatsApp Web, and every bump has to pass the runtime contract gate in
+# packages/provider-baileys/__tests__/baileysContract.test.ts plus the provider
+# typecheck, both wired into pull-request.yml. Keeping it alone keeps that evidence
+# reviewable. See #1322.
+updates:
+    - package-ecosystem: npm
+      directory: '/'
+      target-branch: builderbot-dev
+      schedule:
+          interval: weekly
+          day: monday
+          time: '07:00'
+          timezone: Etc/UTC
+      open-pull-requests-limit: 3
+      versioning-strategy: increase
+      labels:
+          - dependencies
+      commit-message:
+          prefix: chore
+          include: scope
+      groups:
+          baileys:
+              patterns:
+                  - baileys
+              # Pre-releases are ignored below: adopting an -rc is a deliberate call made
+              # when a WhatsApp rotation forces it, not something a schedule decides.
+          minor-and-patch:
+              patterns:
+                  - '*'
+              update-types:
+                  - minor
+                  - patch
+      ignore:
+          # Pre-releases of baileys are never proposed automatically.
+          - dependency-name: baileys
+            versions:
+                - '*-rc*'
+                - '*-alpha*'
+                - '*-beta*'
+          # From 7.1.0 on, baileys pulls its proto schema from `protococktail`, which it
+          # declares with a caret range: a plain bump would also move the wire schema to a
+          # revision nobody tested (see #1323). Until that migration is planned and the
+          # schema is pinned, only patch updates of the current line are proposed. Remove
+          # this entry once the 7.1.x migration lands.
+          - dependency-name: baileys
+            update-types:
+                - version-update:semver-major
+                - version-update:semver-minor
+          - dependency-name: whaileys
+            update-types:
+                - version-update:semver-major
