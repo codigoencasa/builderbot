@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, jest, test } from '@jest/globals'
+import { execFileSync } from 'node:child_process'
+import path from 'node:path'
 
 import * as wrapper from '../src/baileyWrapper'
 import { BUNDLED_WA_VERSION, parseWaVersion, resolveWaVersion } from '../src/waVersion'
@@ -10,6 +12,26 @@ jest.mock('../src/baileyWrapper', () => ({
 
 const baileysLookup = jest.mocked(wrapper.fetchLatestBaileysVersion)
 const waWebLookup = jest.mocked(wrapper.fetchLatestWaWebVersion)
+
+/**
+ * baileys ships ESM-only and this suite is compiled as CJS by ts-jest, so Node itself
+ * reads the installed release for this single constant.
+ */
+const installedBaileysVersion = (): number[] => {
+    const script = "import { DEFAULT_CONNECTION_CONFIG as c } from 'baileys'; process.stdout.write(c.version.join(','))"
+    const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+        cwd: path.resolve(__dirname, '..'),
+        encoding: 'utf8',
+    })
+    return stdout.split(',').map(Number)
+}
+
+describe('#BUNDLED_WA_VERSION', () => {
+    // Tripwire: bumping baileys must revisit the bundled snapshot on purpose.
+    test('matches the version the installed baileys release ships', () => {
+        expect(BUNDLED_WA_VERSION).toEqual(installedBaileysVersion())
+    })
+})
 
 describe('#parseWaVersion', () => {
     const valid: [string, unknown][] = [
