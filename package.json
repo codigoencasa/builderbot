@@ -122,7 +122,8 @@
     "author": "Leifer Mendez <leifer.contacto@gmail.com>",
     "pnpm": {
         "overrides": {
-            "handlebars": "^4.7.10"
+            "handlebars": "^4.7.10",
+            "protococktail": "2.1057788672.0"
         }
     }
 }
