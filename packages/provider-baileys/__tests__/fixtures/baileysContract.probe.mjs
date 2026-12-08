@@ -14,6 +14,7 @@
  * `BAILEYS_CONTRACT_MODULE` overrides the specifier under test (an absolute file path is
  * accepted) so the stub fixture can inject a broken release on purpose.
  */
+import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -53,8 +54,14 @@ const BRANCHED_REASONS = [
 ]
 
 /**
- * Message shapes the provider reads: plain text (`conversation`), quoted/extended text,
- * ephemeral-wrapped text, an image with mimetype/caption, and a voice note.
+ * Message shapes the provider reads. `codec` names the baileys proto type to encode with:
+ * `Message` for `proto.IMessage` content, `WebMessageInfo` for the envelope fields that live
+ * on `proto.IWebMessageInfo` (`messageStubParameters`, `pollUpdates`).
+ *
+ * Every entry mirrors a path `src/bailey.ts` (or the `baileyContentType` classifier in
+ * `src/utils.ts`) actually reads, built with the fields it consumes. The first five are the
+ * original text/media shapes; the rest close the gap that let a release rename one of the
+ * other branches and still pass this gate.
  */
 const ROUNDTRIP_CASES = [
     { name: 'conversation', message: { conversation: 'plain text' } },
@@ -65,7 +72,152 @@ const ROUNDTRIP_CASES = [
     },
     { name: 'imageMessage', message: { imageMessage: { mimetype: 'image/jpeg', caption: 'photo caption' } } },
     { name: 'audioMessage', message: { audioMessage: { mimetype: 'audio/ogg; codecs=opus', ptt: true } } },
+    {
+        name: 'messageStubParameters',
+        codec: 'WebMessageInfo',
+        message: { messageStubParameters: ['Invalid message'] },
+    },
+    {
+        name: 'locationMessage',
+        message: { locationMessage: { degreesLatitude: -34.6, degreesLongitude: -58.4 } },
+    },
+    {
+        name: 'videoMessage',
+        message: { videoMessage: { mimetype: 'video/mp4', caption: 'video caption', gifPlayback: false, seconds: 12 } },
+    },
+    { name: 'stickerMessage', message: { stickerMessage: { mimetype: 'image/webp', isAnimated: false } } },
+    {
+        name: 'documentMessage',
+        message: {
+            documentMessage: {
+                mimetype: 'application/pdf',
+                fileName: 'report.pdf',
+                caption: 'doc caption',
+                pageCount: 3,
+            },
+        },
+    },
+    {
+        name: 'documentWithCaptionMessage',
+        message: {
+            documentWithCaptionMessage: {
+                message: {
+                    documentMessage: { mimetype: 'application/pdf', fileName: 'report.pdf', caption: 'doc caption' },
+                },
+            },
+        },
+    },
+    {
+        name: 'orderMessage',
+        message: {
+            orderMessage: { orderId: 'order-1', itemCount: 2, orderTitle: 'title', message: 'order note', surface: 1 },
+        },
+    },
+    { name: 'contactMessage', message: { contactMessage: { displayName: 'Robin Smith', vcard: 'BEGIN:VCARD' } } },
+    {
+        name: 'contactsArrayMessage',
+        message: {
+            contactsArrayMessage: {
+                displayName: 'Team',
+                contacts: [{ displayName: 'Robin Smith', vcard: 'BEGIN:VCARD' }],
+            },
+        },
+    },
+    {
+        name: 'buttonsResponseMessage',
+        message: { buttonsResponseMessage: { selectedButtonId: 'btn-1', selectedDisplayText: 'Yes', type: 1 } },
+    },
+    {
+        name: 'listResponseMessage',
+        message: {
+            listResponseMessage: { title: 'Option A', singleSelectReply: { selectedRowId: 'row-1' }, listType: 1 },
+        },
+    },
+    {
+        name: 'liveLocationMessage',
+        message: {
+            liveLocationMessage: {
+                degreesLatitude: -34.6,
+                degreesLongitude: -58.4,
+                accuracyInMeters: 10,
+                caption: 'live',
+            },
+        },
+    },
+    {
+        name: 'reactionMessage',
+        message: { reactionMessage: { key: { remoteJid: '123@s.whatsapp.net', id: 'target-id' }, text: '👍' } },
+    },
+    {
+        name: 'pollCreationMessage',
+        message: {
+            pollCreationMessage: {
+                name: 'Accept terms?',
+                options: [{ optionName: 'Yes' }, { optionName: 'No' }],
+                selectableOptionsCount: 1,
+            },
+        },
+    },
+    {
+        name: 'pollCreationMessageV2',
+        message: {
+            pollCreationMessageV2: {
+                name: 'Accept terms?',
+                options: [{ optionName: 'Yes' }, { optionName: 'No' }],
+                selectableOptionsCount: 1,
+            },
+        },
+    },
+    {
+        name: 'pollCreationMessageV3',
+        message: {
+            pollCreationMessageV3: {
+                name: 'Accept terms?',
+                options: [{ optionName: 'Yes' }, { optionName: 'No' }],
+                selectableOptionsCount: 1,
+            },
+        },
+    },
+    {
+        name: 'pollUpdates',
+        codec: 'WebMessageInfo',
+        message: {
+            pollUpdates: [
+                {
+                    pollUpdateMessageKey: { id: 'poll-msg', remoteJid: '123@s.whatsapp.net', fromMe: false },
+                    vote: { selectedOptions: [new Uint8Array([1, 2, 3])] },
+                },
+            ],
+        },
+    },
 ]
+
+/** Proto types a case may be encoded with; `Message` is the default. */
+const DEFAULT_CODEC = 'Message'
+
+/**
+ * The poll path the provider really executes: `messages.update` hands the stored poll
+ * creation plus `update.pollUpdates` to `getAggregateVotesInPollMessage`. Both halves are
+ * built through the real proto (as WhatsApp delivers them) and the real aggregation function
+ * is called, so a schema or hashing change on either side shows up without a socket.
+ *
+ * `Maybe` is not on the ballot: `getAggregateVotesInPollMessage` reports votes it cannot
+ * match to an option as `Unknown`, which the provider then surfaces as the poll body.
+ * `meId` is not passed, exactly like the provider call, so a `fromMe` vote is not used.
+ */
+const POLL_QUESTION = 'Accept terms?'
+const POLL_OPTIONS = ['Yes', 'No']
+const POLL_VOTES = [
+    ['Yes', '111@s.whatsapp.net'],
+    ['Yes', '222@s.whatsapp.net'],
+    ['No', '333@s.whatsapp.net'],
+    ['Maybe', '444@s.whatsapp.net'],
+]
+
+/** Same digest baileys hashes an option name with (`sha256` of the raw UTF-8 bytes). */
+const voteHash = (optionName) => createHash('sha256').update(optionName, 'utf8').digest()
+
+const digestOf = (bytes) => createHash('sha256').update(Buffer.from(bytes)).digest('hex')
 
 const isPathSpecifier = (specifier) => specifier.startsWith('.') || specifier.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(specifier)
 
@@ -103,18 +255,76 @@ const flattenFields = (value, prefix = '', out = {}) => {
 }
 
 const buildRoundtrips = (proto) => {
-    const encoder = proto?.Message?.encode
-    const decoder = proto?.Message?.decode
-    if (typeof encoder !== 'function' || typeof decoder !== 'function') {
-        return { available: false, error: 'proto.Message.encode/decode is not callable', cases: [] }
+    const codecs = Object.fromEntries(
+        [...new Set(ROUNDTRIP_CASES.map(({ codec }) => codec ?? DEFAULT_CODEC))].map((name) => [name, proto?.[name]])
+    )
+    const unusable = Object.entries(codecs).filter(
+        ([, codec]) => typeof codec?.encode !== 'function' || typeof codec?.decode !== 'function'
+    )
+    if (unusable.length > 0) {
+        return {
+            available: false,
+            error: `proto.${unusable.map(([name]) => name).join('/proto.')}.encode/decode is not callable`,
+            cases: [],
+        }
     }
 
     try {
-        const cases = ROUNDTRIP_CASES.map(({ name, message }) => {
-            const encoded = encoder(message).finish()
-            const decoded = decoder(encoded)
-            return { name, byteLength: encoded.length, fields: flattenFields(decoded) }
+        const cases = ROUNDTRIP_CASES.map(({ name, codec, message }) => {
+            const { encode, decode } = codecs[codec ?? DEFAULT_CODEC]
+            const encoded = encode(message).finish()
+            const decoded = decode(encoded)
+            return { name, byteLength: encoded.length, digest: digestOf(encoded), fields: flattenFields(decoded) }
         })
+        return { available: true, error: null, cases }
+    } catch (error) {
+        return { available: false, error: `${error?.name}: ${error?.message}`, cases: [] }
+    }
+}
+
+/**
+ * Votes aggregated from a proto-built poll creation and proto-built poll updates, once per
+ * creation revision the provider may have cached. Socket-free: only the exported function
+ * and the schema are used.
+ */
+const buildPollAggregation = (baileys) => {
+    const aggregate = baileys?.getAggregateVotesInPollMessage
+    const { Message, WebMessageInfo } = baileys?.proto ?? {}
+    if (
+        typeof aggregate !== 'function' ||
+        typeof Message?.encode !== 'function' ||
+        typeof WebMessageInfo?.encode !== 'function'
+    ) {
+        return {
+            available: false,
+            error: 'getAggregateVotesInPollMessage or proto.Message/proto.WebMessageInfo encode/decode is not callable',
+            cases: [],
+        }
+    }
+
+    try {
+        const updates = {
+            pollUpdates: POLL_VOTES.map(([optionName, voter]) => ({
+                pollUpdateMessageKey: { id: 'poll-msg', remoteJid: voter, fromMe: false },
+                vote: { selectedOptions: [voteHash(optionName)] },
+            })),
+        }
+        // Round-trip the updates too: the provider receives them already decoded from WhatsApp.
+        const { pollUpdates } = WebMessageInfo.decode(WebMessageInfo.encode(updates).finish())
+
+        const cases = ['pollCreationMessage', 'pollCreationMessageV3'].map((field) => {
+            const creation = {
+                [field]: {
+                    name: POLL_QUESTION,
+                    options: POLL_OPTIONS.map((optionName) => ({ optionName })),
+                    selectableOptionsCount: 1,
+                },
+            }
+            const message = Message.decode(Message.encode(creation).finish())
+            const votes = aggregate({ message, pollUpdates })
+            return { name: field, votes: votes.map(({ name, voters }) => ({ name, voters })) }
+        })
+
         return { available: true, error: null, cases }
     } catch (error) {
         return { available: false, error: `${error?.name}: ${error?.message}`, cases: [] }
@@ -141,6 +351,7 @@ const buildReport = async () => {
         defaultExport: describeExport(baileys, 'default'),
         disconnectReason,
         protoRoundtrip: buildRoundtrips(baileys.proto),
+        pollAggregation: buildPollAggregation(baileys),
     }
 }
 
