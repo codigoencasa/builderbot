@@ -35,4 +35,8 @@ export class EventEmitterClass<TEvents extends Record<string, any>> {
     ) {
         this.emitter.off(eventName, handler as any)
     }
+
+    listenerCount<TEventName extends keyof TEvents & string>(eventName: TEventName): number {
+        return this.emitter.listenerCount(eventName)
+    }
 }
