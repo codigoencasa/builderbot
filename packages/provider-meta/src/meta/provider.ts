@@ -150,7 +150,27 @@ class MetaProvider extends ProviderClass<MetaInterface> implements MetaInterface
                 title: error.title,
                 instructions: [error.msg, 'https://builderbot.app/en/providers/meta'],
             })
-            this.emit('error', err)
+
+            // Credentials or permissions rejected: 5xx and timeouts are transient and stay out
+            const status = err.response?.status
+            const graphError = err.response?.data?.error
+            const isAuthFailure =
+                status === 401 || status === 403 || (status === 400 && [100, 190].includes(graphError?.code))
+            if (isAuthFailure) {
+                this.emit('auth_failure', {
+                    title: '❌ CONNECTION FAILED ❌',
+                    instructions: [
+                        'Meta Graph API rejected the jwtToken or the numberId',
+                        `HTTP ${status}, code ${graphError?.code}, subcode ${graphError?.error_subcode}`,
+                        'https://builderbot.app/en/providers/meta',
+                    ],
+                    payload: { status, code: graphError?.code, subcode: graphError?.error_subcode },
+                })
+            }
+
+            // Without an 'error' listener Node throws here and the rejection goes unhandled (#1307).
+            // `?.` keeps this safe with an older @builderbot/bot that has no listenerCount.
+            if (this.listenerCount?.('error') > 0) this.emit('error', err)
         }
     }
 
