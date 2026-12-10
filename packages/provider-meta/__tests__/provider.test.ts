@@ -1,6 +1,7 @@
 import { utils } from '@builderbot/bot'
 import { beforeEach, describe, expect, jest, test } from '@jest/globals'
 import axios from 'axios'
+import { EventEmitter } from 'events'
 import mime from 'mime-types'
 
 import { MetaProvider } from '../src/meta/provider'
@@ -134,6 +135,63 @@ describe('#MetaProvider', () => {
             expect(noticeSpy).toHaveBeenCalledWith('notice', {
                 title: '🟠 ERROR AUTH',
                 instructions: ['Check credentials', 'https://builderbot.app/en/providers/meta'],
+            })
+        })
+
+        describe('when getProfile fails (#1307)', () => {
+            let bus: EventEmitter
+            beforeEach(() => {
+                // Real EventEmitter: with no 'error' listener, emit('error') throws like in production
+                bus = new EventEmitter()
+                metaProvider.emit = bus.emit.bind(bus) as any
+                metaProvider.listenerCount = bus.listenerCount.bind(bus) as any
+            })
+
+            const graphError = (status: number, code?: number, subcode?: number) =>
+                Object.assign(new Error(`Request failed with status code ${status}`), {
+                    response: { status, data: { error: { code, error_subcode: subcode } } },
+                })
+
+            test('emits auth_failure on a 400 with Graph code 100 and does not reject', async () => {
+                ;(require('../src/utils').getProfile as jest.Mock).mockImplementation(() =>
+                    Promise.reject(graphError(400, 100, 33))
+                )
+                const authFailure = jest.fn()
+                bus.on('auth_failure', authFailure)
+
+                await expect(metaProvider['afterHttpServerInit']()).resolves.toBeUndefined()
+
+                expect(authFailure).toHaveBeenCalledTimes(1)
+                expect(authFailure).toHaveBeenCalledWith(
+                    expect.objectContaining({ payload: { status: 400, code: 100, subcode: 33 } })
+                )
+            })
+
+            test.each([
+                ['a 5xx', graphError(503, 2)],
+                ['a timeout', Object.assign(new Error('timeout of 10000ms exceeded'), { code: 'ECONNABORTED' })],
+            ])('does not emit auth_failure on %s and does not reject', async (_, error) => {
+                ;(require('../src/utils').getProfile as jest.Mock).mockImplementation(() => Promise.reject(error))
+                const authFailure = jest.fn()
+                const notice = jest.fn()
+                bus.on('auth_failure', authFailure)
+                bus.on('notice', notice)
+
+                await expect(metaProvider['afterHttpServerInit']()).resolves.toBeUndefined()
+
+                expect(authFailure).not.toHaveBeenCalled()
+                expect(notice).toHaveBeenCalled()
+            })
+
+            test('still forwards the error when the app listens to "error"', async () => {
+                const error = graphError(401, 190)
+                ;(require('../src/utils').getProfile as jest.Mock).mockImplementation(() => Promise.reject(error))
+                const onError = jest.fn()
+                bus.on('error', onError)
+
+                await metaProvider['afterHttpServerInit']()
+
+                expect(onError).toHaveBeenCalledWith(error)
             })
         })
     })
