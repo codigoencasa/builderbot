@@ -4,7 +4,7 @@ Realtime **voice** provider for [BuilderBot](https://builderbot.app) built on
 [LiveKit](https://livekit.io) (WebRTC) + OpenAI.
 
 The bot joins a LiveKit room as a participant. When someone speaks, the audio is
-transcribed with **OpenAI Whisper** and emitted as a normal `message` — so your
+transcribed with **OpenAI speech to text** and emitted as a normal `message` — so your
 existing keyword flows match it exactly like any text provider. The flow's text
 replies are synthesized with **OpenAI TTS** and published back into the room as
 an audio track.
@@ -46,14 +46,19 @@ drives the flow; the answer is spoken back.
 | `apiKey` / `apiSecret` | ✅ | — | LiveKit API credentials |
 | `wsUrl` | ✅ | — | LiveKit server websocket URL |
 | `roomName` | ✅ | — | Room the bot joins |
-| `openaiApiKey` | ✅ | — | OpenAI key for Whisper + TTS |
+| `openaiApiKey` | ✅ | — | OpenAI key for transcription and TTS |
 | `identity` | | `builderbot` | Bot identity in the room |
-| `sttModel` | | `whisper-1` | Whisper transcription model |
+| `sttModel` | | `gpt-transcribe` on OpenAI | OpenAI transcription model |
 | `ttsModel` | | `gpt-4o-mini-tts` | OpenAI TTS model |
 | `ttsVoice` | | `alloy` | TTS voice |
-| `language` | | — | ISO-639-1 hint for Whisper, e.g. `es` |
+| `language` | | — | ISO-639-1 hint for transcription, e.g. `es` |
 | `silenceMs` | | `800` | Silence that closes an utterance |
 | `silenceThreshold` | | `0.015` | RMS (0..1) below which a frame is silence |
+
+Explicit `sttModel` values and custom STT adapters are unchanged. With a custom
+`OPENAI_BASE_URL`, the built-in adapter keeps the previous default
+(`gpt-4o-mini-transcribe`); use the model ID supported by that endpoint. OpenAI
+retires `gpt-4o-mini-transcribe` on its own API on February 26, 2027.
 
 ## WhatsApp Business calls (shared core)
 

@@ -15,7 +15,7 @@ import type polka from 'polka'
 
 import { pcmToWav } from '../audio'
 import type { VoiceInterface } from '../interface/voice'
-import { SttModel, TtsModel, TtsVoice } from '../types'
+import { TtsModel, TtsVoice } from '../types'
 import type { IVoiceProviderArgs, VoicePayload } from '../types'
 import { generateAudioFileName } from '../utils'
 import { LiveKitCoreVendor } from './core'
@@ -23,7 +23,7 @@ import { LiveKitCoreVendor } from './core'
 /**
  * Realtime voice provider for BuilderBot built on LiveKit (WebRTC) + OpenAI.
  *
- * Incoming room audio is transcribed with Whisper and emitted as a `message`
+ * Incoming room audio is transcribed with OpenAI and emitted as a `message`
  * (so existing keyword flows match it); text replies are synthesized with
  * OpenAI TTS and published back into the room as an audio track.
  */
@@ -37,7 +37,6 @@ class VoiceProvider extends ProviderClass<LiveKitCoreVendor> implements VoiceInt
             port: 3000,
             writeMyself: 'none',
             identity: 'builderbot',
-            sttModel: SttModel.Gpt4oMiniTranscribe,
             ttsModel: TtsModel.Gpt4oMiniTts,
             ttsVoice: TtsVoice.Alloy,
             silenceMs: 800,
