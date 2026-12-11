@@ -16,6 +16,7 @@ export enum SttModel {
     Whisper1 = 'whisper-1',
     Gpt4oMiniTranscribe = 'gpt-4o-mini-transcribe',
     Gpt4oTranscribe = 'gpt-4o-transcribe',
+    GptTranscribe = 'gpt-transcribe',
 }
 
 export enum TtsModel {
@@ -47,7 +48,7 @@ interface IVoiceProviderBase extends GlobalVendorArgs {
     roomName: string
     /** Identity the bot uses inside the room. Default 'builderbot'. */
     identity?: string
-    /** STT model for transcription. Default SttModel.Gpt4oMiniTranscribe. Only used when no sttAdapter is provided. */
+    /** STT model. Defaults to SttModel.GptTranscribe on OpenAI. Ignored when sttAdapter is provided. */
     sttModel?: SttModel | string
     /** TTS model. Default TtsModel.Gpt4oMiniTts. Only used when no ttsAdapter is provided. */
     ttsModel?: TtsModel | string
@@ -59,7 +60,7 @@ interface IVoiceProviderBase extends GlobalVendorArgs {
     silenceMs?: number
     /** RMS amplitude (0..1) below which a frame counts as silence. Default 0.015. */
     silenceThreshold?: number
-    /** Custom STT adapter. When provided, overrides the built-in OpenAI Whisper transcription. */
+    /** Custom STT adapter. When provided, overrides the built-in OpenAI transcription. */
     sttAdapter?: ISttAdapter
     /** Custom TTS adapter. When provided, overrides the built-in OpenAI TTS synthesis. */
     ttsAdapter?: ITtsAdapter
