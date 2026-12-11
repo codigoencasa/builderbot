@@ -14,16 +14,16 @@ import type { ISttAdapter } from '../index'
 export interface OpenAISTTAdapterOptions {
     /** OpenAI API key. Get it at platform.openai.com/api-keys */
     apiKey: string
-    /** Transcription model. Default 'gpt-4o-mini-transcribe' */
+    /** Transcription model. Defaults to 'gpt-transcribe' on the OpenAI API. */
     model?: string
 }
 
 /**
- * STT adapter for OpenAI (Whisper / gpt-4o-transcribe).
+ * STT adapter for the OpenAI transcription API.
  * Default adapter used when no custom STT adapter is provided.
  *
  * @example
- * new OpenAISTTAdapter({ apiKey: 'sk-...', model: 'gpt-4o-mini-transcribe' })
+ * new OpenAISTTAdapter({ apiKey: 'sk-...', model: 'gpt-transcribe' })
  */
 export class OpenAISTTAdapter implements ISttAdapter {
     private readonly client: OpenAI
@@ -37,7 +37,7 @@ export class OpenAISTTAdapter implements ISttAdapter {
     }
 
     /**
-     * Transcribe raw PCM audio using OpenAI Whisper / gpt-4o-transcribe.
+     * Transcribe raw PCM audio using OpenAI.
      * @param pcm        16-bit LE mono PCM buffer.
      * @param sampleRate Sample rate of the provided PCM in Hz.
      * @param language   Optional ISO-639-1 language hint (e.g. 'es', 'en').
