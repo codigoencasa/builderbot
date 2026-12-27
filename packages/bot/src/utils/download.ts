@@ -138,7 +138,7 @@ const generalDownload = async (url: string, pathToSave?: string, headers?: Recor
         try {
             const checkProtocol = url.startsWith('https')
             const handleHttp = checkProtocol ? https : http
-            const fileName = basename(checkProtocol ? new URL(url).pathname : url)
+            const fileName = basename(checkIsLocal ? url : new URL(url).pathname)
             const name = parse(fileName).name
 
             // 🔥 SOLUCIÓN: Generar nombre único para evitar colisiones
