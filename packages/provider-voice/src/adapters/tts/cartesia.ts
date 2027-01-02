@@ -9,8 +9,11 @@
 import type { ITtsAdapter } from '../index'
 
 export enum CartesiaModel {
+    Sonic36 = 'sonic-3.6',
     Sonic3 = 'sonic-3',
+    /** @deprecated Cartesia's shutdown date was October 20, 2026. Use Sonic36. */
     SonicTurbo = 'sonic-turbo',
+    /** @deprecated Cartesia's shutdown date was October 20, 2026. Use Sonic36. */
     Sonic2 = 'sonic-2',
 }
 
